@@ -1,61 +1,10 @@
-# Post-sprint completeness audit
+# Benchmark and recovery results
 
-Status: complete. All fixes and fresh target measurements passed on implementation
-`4513d0337ed53bdc0a374e10cd196035b2f34b9d`. The final publication changes only
-documentation/evidence; its exact-SHA workflows are checked after pushing.
-Audit baseline: `96ed7dc26be687189cd627622129006a76dc3119` on main.
+The measurements below were recorded on implementation
+`4513d0337ed53bdc0a374e10cd196035b2f34b9d`. They cover packaged uploads,
+recovery, and restore on MinIO in isolated GitHub-hosted environments.
 
-The original five sprint deliverables and three size/recovery/concurrency targets
-have permanent evidence in the sprint reports. This follow-up checks edge cases
-across those features; it does not add account management, public hosting or
-claim execution against live AWS. Existing data, other projects, containers and
-the resume remain unchanged. Heavy work runs only on GitHub-hosted runners.
-
-## Gaps corrected
-
-- Session counts alone did not bound total declared storage. Workspace/global
-  byte reservations now enforce configurable budgets before allocation, retaining
-  READY/FAILED/DELETING reservations until cleanup completes. The standard Compose
-  file forwards documented settings, so `.env` changes actually reach containers.
-- Backup completion was written last but without durable file/directory flushes.
-  Copied data is now fsynced, and the completion marker is atomically published
-  without replacing an existing marker; flush failures prevent completion.
-- Restore checked visible objects and MPUs only, overlooking historical versions
-  and delete markers. It now inspects versions and rechecks bucket emptiness
-  after acquiring the metadata lock, preventing a second restore from silently
-  reusing a partial copy left while it waited.
-- Cleanup could repeatedly stop at the same protected uploads. Pages now bound
-  all scanned sessions and expose a bucket/grace-bound continuation cursor so
-  protected, young and foreign entries cannot starve later orphan cleanup.
-- File sorting was limited to loaded rows. Newest/name/size ordering now applies
-  to all matching files before stable keyset pagination, with additive indexes.
-  Cursors bind the sort and support long Unicode names.
-- An older listing could overwrite a forced newer refresh of the same query.
-  Revision fencing now discards stale results/errors, and workspace epochs fence
-  late details/initialization after an access-key switch.
-- Reconciliation and Celery retry diagnostics could render raw provider text.
-  These paths now emit correlated IDs/error types with sanitized task errors.
-- The 5 GB harness did not check packaged source/assets or source changes through
-  the entire run. It now checks immutable app images, packaged Python/SQL/assets,
-  clean target-size source, and frozen HEAD/source. Migration digests are also
-  included in restore and concurrency measurement provenance.
-
-## Requirement coverage
-
-| Agreed requirement                           | Implementation and current proof                                                                                                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FastAPI/PostgreSQL/private browser workspace | Packaged API, additive/checksummed migrations, hashed workspace keys and complete wrong-workspace operation tests                                                         |
-| Multipart up to 5 GB                         | Inclusive **5,000,000,000 bytes**, 8 MiB parts, bigint metadata, size rejection before allocation; fresh real transfer/download passed                                    |
-| Resumable browser uploads and integrity      | Whole-file identity, persisted/reconciled part receipts, bounded workers/buffers, pause/reload/reselection, independent worker/download SHA-256                           |
-| Idempotent completion/deletion races         | Durable FINALIZING/DELETING intent, row locks, outbox recovery, worker-claim fencing and deterministic race/process-fault cases                                           |
-| 20/20 recovery without data loss             | One fresh complete **20/20 distinct named cases** on this implementation; each records its fault and exact recovered bytes/SHA-256                                        |
-| Ten concurrent 500 MB files                  | Three fresh complete **10 × 500,000,000-byte** cohorts, **30/30**, with ten-way byte-transfer overlap and independently verified downloads                                |
-| Isolation and resource limits                | Private objects/keys, workspace/global atomic session and byte budgets, bounded API/DB pools and browser slots; unchanged declared load-profile CPU/RAM/disk/time budgets |
-| Observability                                | Safe request/file/task correlation, bounded workspace metrics, private aggregate ops metrics, timing/backlog/claim/resource evidence                                      |
-| Backup/restore and cleanup                   | Fsynced/atomic private archives, empty/version-aware restore, fresh-project recovery, conservative resumable cleanup protecting live references                           |
-| Browsing, packaging and delivery             | Whole-workspace search/sort, compact cursor pagination, Docker workflow/config validation, packaged browser checks, main-only delivery and exact-commit CI                |
-
-## Current regression verification
+## Regression and restore results
 
 [Ordinary CI](https://github.com/maneesh-bijjula/clouddrive/actions/runs/41145781625),
 [recovery CI](https://github.com/maneesh-bijjula/clouddrive/actions/runs/41145781631), and
@@ -68,8 +17,8 @@ all passed on `4513d03`:
   29 browser workflows and two pure scheduler checks, with zero runner retries.
 - **9/9** Node observer/hash-helper tests, TypeScript/Vite build, Black/Prettier
   and standard Compose configuration validation passed.
-- **20/20 distinct recovery cases**, one complete additional regression pass;
-  this is separate from Sprint 3's historical three-pass 60-attempt denominator.
+- **20/20 distinct recovery cases**, one complete pass. The earlier
+  three-pass result has its own denominator and [record](verification.md#named-recovery-matrix).
 - Fresh restore recovered **3/3 committed objects, 16,804,502 bytes total**,
   preserved both original keys, reverified pending processing, and restarted the
   separate unfinished 12,500,000-byte file through the packaged browser.
@@ -81,15 +30,15 @@ all passed on `4513d03`:
   backup ran 23:43:24.896734–23:43:25.176537 UTC and restore ran
   23:43:32.597234–23:43:33.000728 UTC. No writes were accepted during the snapshot.
 
-Proof: [JUnit](evidence/final-audit/python.xml),
-[regression summary](evidence/final-audit/regression-summary.txt),
-[recovery matrix](evidence/final-audit/recovery-matrix.json),
-[restore report](evidence/final-audit/restore-41145781609/results.json),
-[independent validation](evidence/final-audit/independent-validation.json), and
-[attempt history](evidence/final-audit/run-history.json). Earlier formatting and
+Proof: [JUnit](evidence/verified-runs/python.xml),
+[regression summary](evidence/verified-runs/regression-summary.txt),
+[recovery matrix](evidence/verified-runs/recovery-matrix.json),
+[restore report](evidence/verified-runs/restore-41145781609/results.json),
+[independent validation](evidence/verified-runs/independent-validation.json), and
+[attempt history](evidence/verified-runs/run-history.json). Earlier formatting and
 legacy-exception-assertion failures are retained separately from passing outcomes.
 
-## Fresh 5 GB measurement
+## 5 GB resume measurement
 
 [Hosted run 41146257083](https://github.com/maneesh-bijjula/clouddrive/actions/runs/41146257083)
 passed once on `4513d03`, October 30, 2026, **16:48:03–16:54:04
@@ -122,12 +71,12 @@ concurrency evidence or a production performance guarantee. All 32 recorded sour
 hashes, packaged Python/SQL/assets and application image roles matched; source/HEAD
 remained frozen and the checkout stayed clean.
 
-[Raw report](evidence/final-audit/large-41146257083/run.json),
-[verified-file CSV](evidence/final-audit/large-41146257083/verified-file.csv),
-[transcript](evidence/final-audit/large-41146257083/run.txt), and
-[workflow/attempt](evidence/final-audit/large-workflow-attempt.json).
+[Raw report](evidence/verified-runs/large-41146257083/run.json),
+[verified-file CSV](evidence/verified-runs/large-41146257083/verified-file.csv),
+[transcript](evidence/verified-runs/large-41146257083/run.txt), and
+[workflow/attempt](evidence/verified-runs/large-workflow-attempt.json).
 
-## Fresh concurrency measurement
+## Concurrent upload measurement
 
 [Hosted run 41146254418](https://github.com/maneesh-bijjula/clouddrive/actions/runs/41146254418)
 passed three complete cohorts on `4513d03`, October 30, 2026,
@@ -149,8 +98,8 @@ lasted **0.211848 / 0.213422 / 0.229912 s**, removed before any first PUT ended.
 The shaping setting was configured earlier during preparation; that idle/prehash
 time is not shaped byte-transfer time. Selection-to-READY includes preparation,
 the barrier, controls, transfer and processing; READY is a polling observation.
-Rates are not unshaped storage bandwidth. The same TLS/HTTP2 gateway profile and
-scope described in [Sprint 4](sprint-4.md) apply. Default HTTP/1 and WAN capacity
+Rates are not unshaped storage bandwidth. The runner used the [TLS/HTTP2 gateway profile](../compose.load.yaml) and
+[resource budgets](load-budgets.json). Default HTTP/1 and WAN capacity
 are not established by this result.
 
 There were **1,800 successful HTTP/2 PUTs**, zero part retries, 30 processing
@@ -202,31 +151,31 @@ error denominator. All seven services had zero cgroup OOM/oom_kill increments.
 After scoped cleanup, global objects, MPUs, outbox work, processing/claims and
 broker deliveries were zero; metadata tombstones remain intentionally.
 
-[Raw report](evidence/final-audit/concurrent-41146254418/results.json),
-[summary](evidence/final-audit/concurrent-41146254418/export/summary.json),
-[cohorts CSV](evidence/final-audit/concurrent-41146254418/export/cohorts.csv),
-[30-file CSV](evidence/final-audit/concurrent-41146254418/export/files.csv),
-[resource CSV](evidence/final-audit/concurrent-41146254418/export/resources.csv), and
-[workflow/attempt](evidence/final-audit/concurrent-workflow-attempt.json).
+[Raw report](evidence/verified-runs/concurrent-41146254418/results.json),
+[summary](evidence/verified-runs/concurrent-41146254418/export/summary.json),
+[cohorts CSV](evidence/verified-runs/concurrent-41146254418/export/cohorts.csv),
+[30-file CSV](evidence/verified-runs/concurrent-41146254418/export/files.csv),
+[resource CSV](evidence/verified-runs/concurrent-41146254418/export/resources.csv), and
+[workflow/attempt](evidence/verified-runs/concurrent-workflow-attempt.json).
 Both target workflows were attempt 1; no hidden full-file/cohort reruns were used.
 
-## Reproduction and scope
+## Reproduction
 
-Use the existing hosted workflows **Large upload verification** with
-`bytes=5000000000`, **Ten concurrent uploads** with `bytes=500000000,runs=3`,
-and the ordinary recovery/restore gates. Manual large-file measurements now
-require `npm run build` before the benchmark so packaged frontend assets can be
-compared. See [operations](operations.md) for quota/configuration, durable backup,
-version-aware restore and cleanup cursor commands. CSVs are LF direct exports of
-raw outcomes; the concurrency exporter is `scripts/summarize-load.py`.
+Run the target-size campaigns on a GitHub-hosted runner using the
+[large upload workflow](../.github/workflows/large-upload.yml) and
+[concurrent upload workflow](../.github/workflows/concurrent-upload.yml).
+
+```bash
+gh workflow run large-upload.yml -f bytes=5000000000
+gh workflow run concurrent-upload.yml -f bytes=500000000 -f runs=3
+```
+
+The workflow definitions include the dedicated Compose profiles and commands.
+Both benchmark runners compare the packaged frontend to assets from
+`npm run build`. The concurrency runner exports CSVs via
+`scripts/summarize-load.py`. See [operations](operations.md) for the backup
+and restore runbook.
 
 Private archives, workspace keys, signed URLs and raw request logs were excluded
 from published evidence. All execution used isolated projects, databases and
-buckets. No heavy local tests ran, and no existing data, containers, other project
-or resume was changed. Original sprint measurements remain historical records.
-
-Live AWS execution, public hosting, user accounts/role management, malware
-scanning, deployment TLS/credential rotation, off-site encryption/retention and
-external alert delivery are outside the agreed implementation scope or require
-operator configuration. The project does not claim blanket production readiness
-or contractual availability/RPO/RTO from these results.
+buckets. See [verification](verification.md) for the packaged regression setup.

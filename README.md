@@ -18,19 +18,19 @@ A private file workspace with resumable multipart uploads, direct object-storage
 
 ## Measured large-file workflow
 
-A fresh hosted packaged-browser run uploaded **5,000,000,000 bytes**, paused/reloaded after three acknowledged parts, resumed without resending them, and verified all **597 parts** plus the downloaded SHA-256. Active transfer windows totaled **125.47 s**; the complete fixture-to-cleanup runner took **361.65 s**, including both full browser hashes. This was **one file, one attempt on MinIO**. [Current scope, commands and evidence](docs/final-audit.md); [original Sprint 2 measurement](docs/sprint-2.md).
+A hosted packaged-browser run uploaded **5,000,000,000 bytes**, paused/reloaded after three acknowledged parts, resumed without resending them, and verified all **597 parts** plus the downloaded SHA-256. Active transfer windows totaled **125.47 s**; the complete fixture-to-cleanup runner took **361.65 s**, including both full browser hashes. This was **one file, one attempt on MinIO**. [Measurement and evidence](docs/benchmark-results.md#5-gb-resume-measurement).
 
 ## Measured recovery
 
-The audited implementation passed a fresh **20/20** named recovery regression; [current evidence](docs/final-audit.md). The original versioned recovery matrix passed **20/20 named cases in each of three complete local passes (60/60 attempts)**, with matching source/worker/download bytes and SHA-256, one logical result/object, and no multipart leaks. Coverage includes browser interruptions, actual process kills, broker-message loss, dependency outages, and explicitly labelled boundary exceptions. This used small deterministic fixtures on local MinIO; Linux CI separately passed 20/20 once. [Fault definitions, timing, exact scope, commands, and permanent evidence](docs/sprint-3.md).
+The latest recorded hosted run passed **20/20** named recovery cases. The original versioned recovery matrix passed **20/20 named cases in each of three complete local passes (60/60 attempts)**, with matching source/worker/download bytes and SHA-256, one logical result/object, and no multipart leaks. Coverage includes browser interruptions, actual process kills, broker-message loss, dependency outages, and explicitly labelled boundary exceptions. This used small deterministic fixtures on local MinIO; Linux CI separately passed 20/20 once. [Recovery matrix and results](docs/verification.md#named-recovery-matrix).
 
 ## Measured concurrent uploads
 
-Three fresh hosted runs passed **10 × 500 MB uploads each (30/30 outcomes)**, where every file is exactly **500,000,000 bytes**. All source/worker/download SHA-256 values matched, with ten actual byte transfers overlapping per run. Aggregate transfer-window rates were **68.20–73.22 MB/s**, with all ten READY in **117.20–123.22 s**. This used hosted Ubuntu/Chromium and local MinIO through TLS/HTTP2 with a declared brief shaping probe; it does not establish live AWS, default HTTP/1 or laptop capacity. [Current budgets, environment, clocks and JSON/CSV evidence](docs/final-audit.md); [original Sprint 4 measurement/history](docs/sprint-4.md).
+Three hosted cohorts passed **10 × 500 MB uploads each (30/30 outcomes)**, where every file is exactly **500,000,000 bytes**. All source/worker/download SHA-256 values matched, with ten actual byte transfers overlapping per run. Aggregate transfer-window rates were **68.20–73.22 MB/s**, with all ten READY in **117.20–123.22 s**. This used hosted Ubuntu/Chromium and local MinIO through TLS/HTTP2 with a declared brief shaping probe; it does not establish live AWS, default HTTP/1 or laptop capacity. [Measurement and evidence](docs/benchmark-results.md#concurrent-upload-measurement).
 
 ## Verified backup and restore
 
-A hosted exercise recovered **3/3 committed objects (16,804,502 bytes total)** into a new isolated Compose project, preserved both workspace keys, and reverified pending processing. A separate unfinished 12,500,000-byte upload was restarted from its original source through the packaged browser. The original inventory remained unchanged. This is small-fixture MinIO recovery evidence; restore timings are not production RPO/RTO guarantees. [Exact recovery point, clocks, commands and evidence](docs/sprint-5.md); [operations runbook](docs/operations.md).
+A hosted exercise recovered **3/3 committed objects (16,804,502 bytes total)** into a new isolated Compose project, preserved both workspace keys, and reverified pending processing. A separate unfinished 12,500,000-byte upload was restarted from its original source through the packaged browser. The original inventory remained unchanged. This is small-fixture MinIO recovery evidence; restore timings are not production RPO/RTO guarantees. [Restore evidence](docs/benchmark-results.md#regression-and-restore-results) · [Operations runbook](docs/operations.md).
 
 ## Run locally
 
@@ -128,7 +128,7 @@ Configuration uses `CLOUDDRIVE_` environment variables; see [.env.example](.env.
 
 ## Tests
 
-The separate [named recovery matrix](docs/sprint-3.md) exercises 20 distinct recoverable faults with explicit injection proof and source/download integrity checks. Its three-pass release denominator is 60 attempts; development rehearsals and ordinary test counts are reported separately.
+The separate [named recovery matrix](docs/verification.md#named-recovery-matrix) exercises 20 distinct recoverable faults with explicit injection proof and source/download integrity checks. Its three-pass release denominator is 60 attempts; development rehearsals and ordinary test counts are reported separately.
 
 The implementation passes **52 unit tests, 88 real-service integration tests, 29 browser workflows, two pure scheduler checks, and nine lightweight benchmark-helper tests**. The browser workflows also pass against the packaged Docker stack. See [verification notes](docs/verification.md) for the tested failure cases and a repeatable broker-outage check.
 
@@ -153,17 +153,15 @@ Activate the virtual environment first. On a machine with Google Chrome installe
 
 Coverage includes multipart checksums, resumed uploads, duplicate initiation/completion, cross-workspace isolation, corrupt-content rejection, private downloads, deletion, broker publish failure, expired worker claims, and recovery after S3 completion followed by a failed database update. Browser tests exercise real Celery processing, byte-identical downloads, safe text previews, access-key transfer, mobile layout, and pause/resume across reloads. CI runs the browser suite against both host processes and a separately built packaged Docker stack, then uploads test artifacts. Recovery coverage includes a real SIGKILL after object deletion, forced PostgreSQL row-lock races, expired multipart restart, stale workers, all file operations under another workspace key, and an upgrade from populated baseline metadata. These regression counts are separate from the named recovery matrix.
 
-Completed work and evidence are recorded in the [Sprint 1](docs/sprint-1.md), [Sprint 2](docs/sprint-2.md), [Sprint 3](docs/sprint-3.md), [Sprint 4](docs/sprint-4.md), and [Sprint 5](docs/sprint-5.md) reports. All five planned sprints and the [post-sprint completeness audit](docs/final-audit.md) are complete; see [the completion plan](docs/completion-plan.md) for the original scope.
-
 ## Limits and observability
 
 The API defaults to ten active uploads per workspace and one hundred globally, counting upload, finalization and processing. It preserves existing upload request IDs at capacity and returns retryable admission responses for new work. The browser queues selections, cancels queued work on pause, and releases transfer buffers before retry backoff. New uploads also reserve their full declared size against configurable **10 GB/workspace and 50 GB/global** budgets; READY/FAILED/DELETING files retain reservations until cleanup. Existing data and idempotent replays remain available. Standard Compose forwards the documented knobs from `.env`/the shell. See [.env.example](.env.example) and [operations](docs/operations.md).
 
-Workspace-authenticated `/api/metrics` exposes only that workspace's counts and timing observations. Optional `/api/ops` requires a separate private `CLOUDDRIVE_METRICS_KEY` in `X-Metrics-Key`; it is disabled by default. Every API response includes `X-Request-ID`, with credential-free structured API/worker events. Metrics are bounded, process-local observations; see [scope and benchmark reproduction](docs/sprint-4.md).
+Workspace-authenticated `/api/metrics` exposes only that workspace's counts and timing observations. Optional `/api/ops` requires a separate private `CLOUDDRIVE_METRICS_KEY` in `X-Metrics-Key`; it is disabled by default. Every API response includes `X-Request-ID`, with credential-free structured API/worker events. Metrics are bounded, process-local observations; see [monitoring and incident response](docs/operations.md#monitoring-and-incident-response).
 
 ## Operating scope
 
-This repository runs a complete local storage workflow. Integration and browser verification use **MinIO**, an S3-compatible service. Ordinary CI uses small fixtures and does not by itself verify target-size transfer or concurrency capacity. The opt-in [large-file procedure](docs/sprint-2.md) records separate evidence. No live AWS behavior or concurrency capacity is asserted by the small-fixture tests.
+This repository runs a complete local storage workflow. Integration and browser verification use **MinIO**, an S3-compatible service. Ordinary CI uses small fixtures and does not by itself verify target-size transfer or concurrency capacity. The opt-in [benchmark workflows](docs/benchmark-results.md#reproduction) document the measured transfer conditions.
 
 Workspace keys are bearer credentials stored in browser local storage. There are no user accounts, role permissions, access-key rotation, or recovery if every copy of a key is lost. Upload URLs last 15 minutes; download URLs last 60 seconds and remain usable until expiration. Use HTTPS, restricted storage credentials, authentication controls, rate limits, backups, and operational monitoring before exposing a deployment beyond a trusted environment.
 

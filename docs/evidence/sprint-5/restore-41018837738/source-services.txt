@@ -1,3 +1,0 @@
-postgres:17-alpine Up 50 seconds (healthy)
-clouddrive-minio:2025-10-15 Up 50 seconds (healthy)
-redis:7-alpine Up 50 seconds (healthy)
