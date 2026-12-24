@@ -121,7 +121,47 @@ interface Transfer {
 }
 const transfers = new Map<string, Transfer>();
 let uploadScheduler = new UploadScheduler();
-let token = localStorage.getItem("clouddrive.access") || "";
+// Preserve request IDs for retries in this tab even when browser storage is denied.
+const temporary = new Map<string, string>();
+let persistent = true;
+function storageUnavailable() {
+  persistent = false;
+  $("#storage-warning").hidden = false;
+  $("#access-storage").textContent = "Export your key before closing this tab.";
+}
+const storage = {
+  getItem(key: string) {
+    if (persistent) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        storageUnavailable();
+      }
+    }
+    return temporary.get(key);
+  },
+  setItem(key: string, value: string) {
+    temporary.set(key, value);
+    if (persistent) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        storageUnavailable();
+      }
+    }
+  },
+  removeItem(key: string) {
+    temporary.delete(key);
+    if (persistent) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        storageUnavailable();
+      }
+    }
+  },
+};
+let token = storage.getItem("clouddrive.access") || "";
 let files: StoredFile[] = [];
 let stats = { total: 0, ready: 0, bytes: 0, pending: 0 };
 let connected = false;
@@ -164,9 +204,9 @@ function requestFingerprint(
 }
 
 function forgetRequest(file: StoredFile, workspace: string) {
-  localStorage.removeItem(requestFingerprint(file, workspace));
+  storage.removeItem(requestFingerprint(file, workspace));
   // Retire fingerprints from the original unscoped browser implementation too.
-  localStorage.removeItem(
+  storage.removeItem(
     `clouddrive.request.${file.expected_sha256}.${file.size}.${file.name}`,
   );
 }
@@ -212,7 +252,8 @@ function notice(message: string, success = false) {
 }
 
 function fileType(name: string) {
-  const extension = name.split(".").pop()?.toLowerCase() || "";
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
   if (["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(extension))
     return ["image", "image", extension.toUpperCase()];
   if (extension === "pdf") return ["pdf", "file-text", "PDF document"];
@@ -251,13 +292,15 @@ function render() {
         FAILED: "Needs attention",
         EXPIRED: "Upload expired",
       }[file.status];
-      return `<tr><td><div class="file-name"><span class="file-type ${type}">${icon(typeIcon)}</span><button data-action="detail" data-id="${file.id}" title="${esc(file.name)}"><strong>${esc(file.name)}</strong><small>${typeName}</small></button></div></td><td>${bytes(file.size)}</td><td>${date(file.created_at)}</td><td><span class="badge ${file.status.toLowerCase()}">${status}</span></td><td><div class="row-actions">${file.status === "READY" ? action(file.id, "download", `Download ${file.name}`, "download") : file.status === "UPLOADING" ? action(file.id, "resume", `Resume ${file.name}`, "play") : file.status === "EXPIRED" ? action(file.id, "restart", `Restart ${file.name}`, "rotate-ccw") : file.status === "FAILED" ? action(file.id, "retry", `Retry ${file.name}`, "rotate-ccw") : action(file.id, "detail", `Details for ${file.name}`, "info")}${action(file.id, "delete", `Delete ${file.name}`, "trash-2")}</div></td></tr>`;
+      return `<tr><td><div class="file-name"><span class="file-type ${type}">${icon(typeIcon)}</span><button data-action="detail" data-id="${file.id}" title="${esc(file.name)}"><strong>${esc(file.name)}</strong><small>${esc(typeName)}</small></button></div></td><td>${bytes(file.size)}</td><td>${date(file.created_at)}</td><td><span class="badge ${file.status.toLowerCase()}">${status}</span></td><td><div class="row-actions">${file.status === "READY" ? action(file.id, "download", `Download ${file.name}`, "download") : file.status === "UPLOADING" ? action(file.id, "resume", `Resume ${file.name}`, "play") : file.status === "EXPIRED" ? action(file.id, "restart", `Restart ${file.name}`, "rotate-ccw") : file.status === "FAILED" ? action(file.id, "retry", `Retry ${file.name}`, "rotate-ccw") : action(file.id, "detail", `Details for ${file.name}`, "info")}${action(file.id, "delete", `Delete ${file.name}`, "trash-2")}</div></td></tr>`;
     })
     .join("");
   $("#empty").hidden = selected.length > 0;
-  $("#empty h3").textContent = files.length
-    ? "Nothing here just yet"
-    : "A fresh start for your files";
+  $("#empty h3").textContent = term
+    ? "No matching files"
+    : view === "all"
+      ? "A fresh start for your files"
+      : "Nothing here just yet";
   $("#empty p").textContent = term
     ? "Try another file name or clear your search."
     : view === "uploads"
@@ -265,7 +308,7 @@ function render() {
       : view === "recent"
         ? "Files added in the last seven days will appear here."
         : "Upload your first file. We’ll keep every byte in check.";
-  $("#first-upload").hidden = files.length > 0;
+  $("#first-upload").hidden = !!term || view !== "all" || files.length > 0;
   $("#file-summary").textContent =
     `${selected.length} of ${stats.total} files shown`;
   $("#load-more").hidden = !nextCursor;
@@ -650,8 +693,8 @@ async function upload(file: File, target?: string) {
     )
       throw new Error("This file already has an active upload.");
     assertActive(transfer);
-    let requestId = localStorage.getItem(fingerprint) || crypto.randomUUID();
-    localStorage.setItem(fingerprint, requestId);
+    let requestId = storage.getItem(fingerprint) || crypto.randomUUID();
+    storage.setItem(fingerprint, requestId);
     const initiate = () =>
       capacityApi("/uploads", "POST", {
         request_id: requestId,
@@ -673,7 +716,7 @@ async function upload(file: File, target?: string) {
         throw error;
       assertActive(transfer);
       requestId = crypto.randomUUID();
-      localStorage.setItem(fingerprint, requestId);
+      storage.setItem(fingerprint, requestId);
       session = await initiate();
     }
     assertActive(transfer);
@@ -684,7 +727,7 @@ async function upload(file: File, target?: string) {
       assertActive(transfer);
       forgetRequest(session, uploadWorkspace);
       requestId = crypto.randomUUID();
-      localStorage.setItem(fingerprint, requestId);
+      storage.setItem(fingerprint, requestId);
       session = await initiate();
       assertActive(transfer);
     }
@@ -842,7 +885,7 @@ async function upload(file: File, target?: string) {
       throw new Error(
         "Upload expired in storage. Select the original file to restart the upload.",
       );
-    localStorage.removeItem(fingerprint);
+    storage.removeItem(fingerprint);
     transfers.delete(transfer.key);
     notice(
       `${file.name} uploaded. Background verification is ${session.status === "READY" ? "complete" : "in progress"}.`,
@@ -1073,11 +1116,15 @@ $("#key-input").addEventListener("change", async (event) => {
       throw new Error("Pause active uploads before switching workspaces.");
     if (file.size > 4096)
       throw new Error("This is not a workspace access file.");
-    const data = JSON.parse(await file.text());
+    const data = await file
+      .text()
+      .then((text) => JSON.parse(text))
+      .catch(() => null);
     if (
-      data.application !== "clouddrive" ||
+      data?.application !== "clouddrive" ||
+      (data.version !== undefined && data.version !== 1) ||
       typeof data.access_key !== "string" ||
-      data.access_key.length > 200
+      !/^[A-Za-z0-9_-]{43}$/.test(data.access_key)
     )
       throw new Error("Invalid CloudDrive access file.");
     const workspace = await api(
@@ -1087,6 +1134,8 @@ $("#key-input").addEventListener("change", async (event) => {
       data.access_key,
     );
     if (revision !== accessImportRevision) return;
+    if ([...transfers.values()].some((transfer) => !transfer.paused))
+      throw new Error("Pause active uploads before switching workspaces.");
     workspaceEpoch++;
     listingRevision++;
     transfers.forEach(pauseTransfer);
@@ -1095,11 +1144,18 @@ $("#key-input").addEventListener("change", async (event) => {
     pageCount = 1;
     nextCursor = null;
     files = [];
+    stats = { total: 0, ready: 0, bytes: 0, pending: 0 };
+    clearTimeout(searchTimer);
+    $<HTMLInputElement>("#search").value = "";
+    $("#detail-content").replaceChildren();
+    $("#notice").hidden = true;
+    render();
     resumeTarget = undefined;
     selectedDetail = undefined;
     $<HTMLDialogElement>("#detail-dialog").close();
     token = data.access_key;
-    localStorage.setItem("clouddrive.access", token);
+    $<HTMLButtonElement>("#export-key").disabled = false;
+    storage.setItem("clouddrive.access", token);
     workspaceId = workspace.id;
     workspaceLabel = `Workspace ${workspace.id.slice(0, 8)}`;
     $("#workspace-id").textContent = workspaceLabel;
@@ -1109,10 +1165,15 @@ $("#key-input").addEventListener("change", async (event) => {
     $("#upload-limit").textContent =
       `Resumable uploads · Up to ${bytes(limit)} per file`;
     $<HTMLDialogElement>("#access-dialog").close();
+    startPolling();
     await refresh(true);
     if (revision !== accessImportRevision) return;
-    startPolling();
-    notice("Workspace opened. Your access key is saved in this browser.", true);
+    notice(
+      persistent
+        ? "Workspace opened. Your access key is saved in this browser."
+        : "Workspace opened in this tab.",
+      true,
+    );
   } catch (error) {
     if (revision !== accessImportRevision) return;
     notice((error as Error).message);
@@ -1145,15 +1206,19 @@ function startPolling() {
     );
 }
 
+let initializing = false;
 async function initialize() {
+  if (initializing) return;
+  initializing = true;
   const epoch = workspaceEpoch;
   try {
     if (!token) {
       const created = await api("/workspaces", "POST");
       if (epoch !== workspaceEpoch) return;
       token = created.access_key;
-      localStorage.setItem("clouddrive.access", token);
+      storage.setItem("clouddrive.access", token);
     }
+    $<HTMLButtonElement>("#export-key").disabled = false;
     const accessKey = token;
     const workspace = await api("/workspace", "GET", undefined, accessKey);
     if (epoch !== workspaceEpoch || token !== accessKey) return;
@@ -1174,6 +1239,8 @@ async function initialize() {
     if (epoch !== workspaceEpoch) return;
     notice((error as Error).message);
     $("#workspace-id").textContent = "Could not connect";
+  } finally {
+    initializing = false;
   }
 }
 drawIcons();

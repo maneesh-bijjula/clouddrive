@@ -216,3 +216,73 @@ test("validates empty uploads and renders a real populated workspace", async ({
     ),
   ).toBe(true);
 });
+
+test("blocked browser storage keeps uploads and access-key export available", async ({
+  page,
+  request,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage unavailable", "SecurityError");
+      },
+    });
+  });
+  await openWorkspace(page);
+  await expect(page.locator("#storage-warning")).toBeVisible();
+  const row = await uploadText(page, "draft.<b>");
+  await expect(row.locator("small")).toHaveText("<B> file");
+  await expect(row.locator("small b")).toHaveCount(0);
+  await page.getByRole("button", { name: "Manage access" }).click();
+  const download = page.waitForEvent("download");
+  await page.locator("#export-key").click();
+  const data = JSON.parse(
+    await readFile((await (await download).path())!, "utf8"),
+  );
+  const response = await request.get("/api/workspace", {
+    headers: { Authorization: "Bearer " + data.access_key },
+  });
+  expect(response.ok()).toBeTruthy();
+  await expect(page.locator("#workspace-id")).toHaveText(
+    "Workspace " + (await response.json()).id.slice(0, 8),
+  );
+});
+
+test("invalid key files preserve access and a failed new listing clears the old workspace", async ({
+  page,
+  request,
+}) => {
+  await openWorkspace(page);
+  const row = await uploadText(page, "private-notes.txt");
+  const importFile = async (content: string) => {
+    await page.getByRole("button", { name: "Manage access" }).click();
+    await page.locator("#key-input").setInputFiles({
+      name: "access.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(content),
+    });
+  };
+  await importFile("null");
+  await expect(page.locator("#notice")).toHaveText(
+    "Invalid CloudDrive access file.",
+  );
+  await expect(row).toBeVisible();
+  const next = await (await request.post("/api/workspaces")).json();
+  await page.route("**/api/files?*", (route) =>
+    route.fulfill({ status: 503, json: { detail: "Listing unavailable" } }),
+  );
+  await importFile(
+    JSON.stringify({
+      application: "clouddrive",
+      version: 1,
+      access_key: next.access_key,
+    }),
+  );
+  await expect(page.locator("#workspace-id")).toHaveText(
+    "Workspace " + next.id.slice(0, 8),
+  );
+  await expect(page.locator("#notice")).toHaveText("Listing unavailable");
+  await expect(page.locator("tbody tr")).toHaveCount(0);
+  await expect(page.locator("#stat-files")).toHaveText("0 files");
+  await expect(page.locator("body")).not.toContainText("private-notes.txt");
+});

@@ -10,4 +10,10 @@ playwright-report
 .env.*
 __pycache__
 .pytest_cache
-docs/screenshots
+backups
+docs
+scripts
+.github
+coverage
+**/*.log
+**/.DS_Store

@@ -741,6 +741,7 @@ tbody tr:hover {
 [hidden] {
   display: none !important;
 }
+#storage-warning,
 #notice {
   padding: 12px 16px;
   border-radius: 8px;

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 from datetime import datetime
 from uuid import UUID
 
@@ -14,7 +15,14 @@ from .service import describe, query
 
 def decode_cursor(value, workspace_id, filters, sort="newest"):
     try:
-        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}", value):
+            raise ValueError()
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != value:
+            raise ValueError()
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            raise ValueError()
         if data["workspace"] != str(workspace_id) or data["filters"] != filters:
             raise ValueError()
         marker = data["value"]
@@ -27,8 +35,12 @@ def decode_cursor(value, workspace_id, filters, sort="newest"):
                 raise ValueError()
         elif not isinstance(marker, str) or not 0 < len(marker) <= 4096:
             raise ValueError()
+        else:
+            if "\x00" in marker:
+                raise ValueError()
+            marker.encode("utf-8")
         return marker, UUID(data["id"])
-    except (ValueError, KeyError, TypeError, UnicodeError):
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         raise HTTPException(400, "Invalid cursor for this workspace and filter") from None
 
 
@@ -46,6 +58,8 @@ def list_files(
     }[sort]
     params = {"workspace": workspace_id, "limit": limit + 1}
     conditions = ["workspace_id=:workspace", "status NOT IN ('DELETING','DELETED')"]
+    if "\x00" in search:
+        raise HTTPException(400, "Search cannot contain a null character")
     if search:
         conditions.append("strpos(lower(name),lower(:search)) > 0")
         params["search"] = search
@@ -53,7 +67,7 @@ def list_files(
         conditions.append("status <> 'READY'")
     elif view == "recent":
         conditions.append("created_at >= now()-interval '7 days'")
-    if cursor:
+    if cursor is not None:
         params["marker"], params["id"] = decode_cursor(cursor, workspace_id, filters, sort)
         conditions.append(f"({expression},id) {comparison} (:marker,:id)")
     with engine().connect() as conn:

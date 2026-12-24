@@ -1,3 +1,5 @@
+import base64
+import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -136,3 +138,27 @@ def test_whole_workspace_sorting_keeps_stable_cursors_and_ties(client, auth, sor
                 == 400
             )
     assert cursor is None and seen == expected
+
+
+@pytest.mark.parametrize(
+    "change", [{"id": 123}, {"id": None}, {"id": []}, {"value": "bad\x00name"}, {"value": "\ud800"}]
+)
+def test_cursor_rejects_invalid_fields_without_database_access(change):
+    workspace = uuid4()
+    data = {
+        "workspace": str(workspace),
+        "filters": "filters",
+        "value": "notes",
+        "id": str(uuid4()),
+        **change,
+    }
+    cursor = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+    with pytest.raises(HTTPException) as error:
+        decode_cursor(cursor, workspace, "filters", "name")
+    assert error.value.status_code == 400
+
+
+@pytest.mark.integration
+def test_listing_rejects_empty_or_noncanonical_cursors_and_null_search(client, auth):
+    for params in [{"cursor": ""}, {"cursor": "a=b="}, {"search": "a\x00b"}]:
+        assert client.get("/api/files", headers=auth, params=params).status_code == 400

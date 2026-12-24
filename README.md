@@ -4,6 +4,8 @@
 
 A private file workspace with resumable multipart uploads, direct object-storage transfers, and asynchronous integrity verification. Built with **FastAPI, PostgreSQL, S3 APIs, Celery, Redis, and TypeScript**.
 
+[Run locally](#run-locally) · [Mobile view](docs/screenshots/mobile.png) · [Upload flow](#upload-and-processing-flow) · [Benchmark results](docs/benchmark-results.md) · [Verification guide](docs/verification.md)
+
 ![CloudDrive workspace with three uploaded and verified files](docs/screenshots/workspace.png)
 
 ## What it does
@@ -13,7 +15,7 @@ A private file workspace with resumable multipart uploads, direct object-storage
 - Verify each part with SHA-256 at the storage boundary, then independently stream and verify the entire file in a Celery worker. Downloads stay blocked until verification passes.
 - Browse files in compact pages, search across the whole workspace, sort across the whole workspace, inspect checksums, preview UTF-8 text, download, and delete files. The interface works on desktop and mobile.
 - Keep processing requests in a PostgreSQL outbox during broker outages. Recover lost messages and expired worker claims, and prevent duplicate or stale workers from overwriting newer state.
-- Export and import a private workspace access key to reopen the same workspace in another browser. Only the key hash is stored in PostgreSQL.
+- Export and import a private workspace access key to reopen the same workspace in another browser. Only the key hash is stored in PostgreSQL. When browser storage is blocked, the workspace stays open in the current tab. Export the key before refreshing or closing the tab.
 - Back up metadata and committed objects with checksums, restore into an empty destination, and conservatively clean up stale orphan multipart sessions. See the [operations runbook](docs/operations.md).
 
 ## Measured large-file workflow
@@ -163,7 +165,7 @@ Workspace-authenticated `/api/metrics` exposes only that workspace's counts and 
 
 This repository runs a complete local storage workflow. Integration and browser verification use **MinIO**, an S3-compatible service. Ordinary CI uses small fixtures and does not by itself verify target-size transfer or concurrency capacity. The opt-in [benchmark workflows](docs/benchmark-results.md#reproduction) document the measured transfer conditions.
 
-Workspace keys are bearer credentials stored in browser local storage. There are no user accounts, role permissions, access-key rotation, or recovery if every copy of a key is lost. Upload URLs last 15 minutes; download URLs last 60 seconds and remain usable until expiration. Use HTTPS, restricted storage credentials, authentication controls, rate limits, backups, and operational monitoring before exposing a deployment beyond a trusted environment.
+Workspace keys are bearer credentials. The browser stores the key locally when permitted, with an in-memory fallback for the current tab. There are no user accounts, role permissions, access-key rotation, or recovery if every copy of a key is lost. Upload URLs last 15 minutes; download URLs last 60 seconds and remain usable until expiration. Use HTTPS, restricted storage credentials, authentication controls, rate limits, backups, and operational monitoring before exposing a deployment beyond a trusted environment.
 
 The file browser loads 50 files at a time with Load more and searches the entire workspace. Name/size sorting applies across the workspace; workspace totals cover all active files. Resume requires reselecting the original local file. Text previews are limited to 2,000 characters; unsupported binary content remains downloadable after integrity verification. Integrity verification checks byte consistency and does not scan for malware or establish that a file is safe to open.
 

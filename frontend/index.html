@@ -78,6 +78,10 @@
           </div>
         </header>
         <main>
+          <div id="storage-warning" role="alert" hidden>
+            Browser storage is unavailable. Export your access key before
+            reloading or closing this tab to keep access to your files.
+          </div>
           <div id="notice" role="status" hidden></div>
           <section class="page-heading">
             <div>
@@ -223,8 +227,11 @@
       </div>
       <h2>Keep your access close.</h2>
       <p>
-        Your access key is saved in this browser. Anyone with the key can view,
-        upload, and delete files in this workspace.
+        <span id="access-storage"
+          >Your access key is saved in this browser.</span
+        >
+        Anyone with the key can view, upload, and delete files in this
+        workspace.
       </p>
       <div class="access-note">
         <i data-lucide="key-round"></i
@@ -234,7 +241,7 @@
         >
       </div>
       <div class="access-actions">
-        <button class="primary" id="export-key">
+        <button class="primary" id="export-key" disabled>
           <i data-lucide="download"></i>Export access key</button
         ><button class="secondary" id="import-key">
           <i data-lucide="upload"></i>Import access key
