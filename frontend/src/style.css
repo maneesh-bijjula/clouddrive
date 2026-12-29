@@ -1250,3 +1250,28 @@ dialog small {
     gap: 13px;
   }
 }
+.demo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: #edf3ff;
+  color: #244784;
+  gap: 12px;
+  font-size: 13px;
+}
+.demo p {
+  line-height: 1.5;
+  font-size: 12px;
+  margin: 4px 0 0;
+  color: #435c80;
+}
+.demo .secondary {
+  background: white;
+  border-color: #cfdefa;
+  color: #244fc1;
+  font-size: 12px;
+}

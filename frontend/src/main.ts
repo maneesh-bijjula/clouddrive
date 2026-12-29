@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import "./style.css";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { UploadScheduler } from "./scheduler";
@@ -119,6 +120,37 @@ interface Transfer {
   workspace: string;
   fingerprint?: string;
 }
+const demo = import.meta.env.VITE_DEMO === "1";
+const sample = $<HTMLButtonElement>("#sample");
+if (demo) {
+  $("#demo").hidden = false;
+  $(".page-heading .eyebrow").textContent = "CLOUDDRIVE · LIVE DEMO";
+  $(".page-heading p").textContent =
+    "Upload a file, then open it to see its verified checksum.";
+  $(".sidebar-note p").textContent =
+    "Your key opens this temporary workspace in another browser.";
+  $(".access-note span").textContent =
+    "The key works only while this demo workspace exists. Download files you want to keep.";
+  sample.addEventListener("click", async () => {
+    const contents = [
+      "CloudDrive · Upload check",
+      "",
+      "This sample started in your browser. CloudDrive checked each part during upload.",
+      "A background worker read the stored file and verified its size and SHA-256 before enabling download.",
+      "",
+      "Download this file to compare it with the preview.",
+    ].join("\n");
+    sample.disabled = true;
+    try {
+      await upload(
+        new window.File([contents], "upload-check.txt", { type: "text/plain" }),
+      );
+    } finally {
+      sample.disabled = false;
+    }
+  });
+}
+
 const transfers = new Map<string, Transfer>();
 let uploadScheduler = new UploadScheduler();
 // Preserve request IDs for retries in this tab even when browser storage is denied.
@@ -1196,10 +1228,22 @@ for (const dialog of document.querySelectorAll("dialog"))
 
 function startPolling() {
   connected = true;
+  if (demo) sample.disabled = false;
   if (!pollTimer)
     pollTimer = setInterval(
       () =>
-        refresh().catch(() => {
+        refresh().catch((error) => {
+          if (demo && error instanceof ApiError && error.status === 401) {
+            clearInterval(pollTimer);
+            pollTimer = undefined;
+            sample.disabled = true;
+            $("#workspace-id").textContent = "Demo expired";
+            $("#notice").textContent =
+              "This temporary workspace expired. Reload to start a new one.";
+            $("#notice").hidden = false;
+            clearTimeout(noticeTimer);
+            return;
+          }
           $("#workspace-id").textContent = "Connection interrupted";
         }),
       3000,
@@ -1212,15 +1256,30 @@ async function initialize() {
   initializing = true;
   const epoch = workspaceEpoch;
   try {
-    if (!token) {
-      const created = await api("/workspaces", "POST");
+    // A new demo instance has no record of the old key. Retain the key
+    // on network errors and never replace a persistent workspace here.
+    const previousKey = token;
+    let workspace;
+    if (previousKey) {
+      try {
+        workspace = await api("/workspace", "GET", undefined, previousKey);
+      } catch (error) {
+        if (!demo || !(error instanceof ApiError) || error.status !== 401)
+          throw error;
+      }
+      if (epoch !== workspaceEpoch || token !== previousKey) return;
+    }
+    if (!workspace) {
+      const created = await api("/workspaces", "POST", undefined, "");
       if (epoch !== workspaceEpoch) return;
       token = created.access_key;
       storage.setItem("clouddrive.access", token);
     }
     $<HTMLButtonElement>("#export-key").disabled = false;
     const accessKey = token;
-    const workspace = await api("/workspace", "GET", undefined, accessKey);
+    workspace ??= await api("/workspace", "GET", undefined, accessKey);
+    if (previousKey && token !== previousKey && epoch === workspaceEpoch)
+      notice("Your previous demo expired. A new workspace is ready.", true);
     if (epoch !== workspaceEpoch || token !== accessKey) return;
     if (workspaceId !== workspace.id)
       uploadScheduler = new UploadScheduler(workspace.upload_limits);
