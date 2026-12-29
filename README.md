@@ -1,14 +1,22 @@
 # CloudDrive
 
-[![CI](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/ci.yml/badge.svg)](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/ci.yml)
+**[Open the live demo](https://clouddrive-live.onrender.com)** · [Run locally](#run-locally) · [Upload flow](#upload-and-processing-flow) · [Benchmark results](docs/benchmark-results.md) · [Verification guide](docs/verification.md)
 
 A private file workspace with resumable multipart uploads, direct object-storage transfers, and asynchronous integrity verification. Built with **FastAPI, PostgreSQL, S3 APIs, Celery, Redis, and TypeScript**.
 
-[Run locally](#run-locally) · [Mobile view](docs/screenshots/mobile.png) · [Upload flow](#upload-and-processing-flow) · [Benchmark results](docs/benchmark-results.md) · [Verification guide](docs/verification.md)
+1. Select **Upload a sample** to generate a text file in your browser. No account or personal file is needed.
+2. Wait for **Verified**, then open **upload-check.txt** to inspect the preview and SHA-256 checksum.
+3. Select **Download file** to get the verified bytes. Try opening the demo in a private window to see a separate workspace.
 
-![CloudDrive workspace with three uploaded and verified files](docs/screenshots/workspace.png)
+> **[Live demo note](deploy/README.md)** · The demo may take a minute to wake up. Use non-sensitive samples only. Files are limited to 20 MB each and 50 MB per workspace. Cleanup starts after one hour, and a restart or idle shutdown can reset the workspace sooner.
+
+[![CloudDrive showing a verified sample upload](docs/screenshots/workspace.png)](https://clouddrive-live.onrender.com)
+
+[Mobile view](docs/screenshots/mobile.png) · [Desktop view](docs/screenshots/workspace.png) · [Deployment details](deploy/README.md)
 
 ## What it does
+
+The limits below describe the full Docker Compose stack. The live demo uses smaller quotas and the same multipart upload and verification flow.
 
 - Upload files directly from the browser to private object storage using signed multipart requests. The default inclusive limit is **5 GB (5,000,000,000 bytes) per file**, with 8 MiB parts, up to ten active files, two hashing workers, ten global part slots, and up to three part loops per file.
 - Pause an upload, reload the page, and resume by selecting the same file. A cancellable browser worker hashes the file in bounded chunks; full-file SHA-256 identifies the original content; confirmed parts are reused. Lost upload acknowledgements are reconciled against storage.
@@ -130,6 +138,8 @@ Configuration uses `CLOUDDRIVE_` environment variables; see [.env.example](.env.
 
 ## Tests
 
+[![CI](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/ci.yml/badge.svg)](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/ci.yml)
+
 The separate [named recovery matrix](docs/verification.md#named-recovery-matrix) exercises 20 distinct recoverable faults with explicit injection proof and source/download integrity checks. Its three-pass release denominator is 60 attempts; development rehearsals and ordinary test counts are reported separately.
 
 The implementation passes **52 unit tests, 88 real-service integration tests, 29 browser workflows, two pure scheduler checks, and nine lightweight benchmark-helper tests**. The browser workflows also pass against the packaged Docker stack. See [verification notes](docs/verification.md) for the tested failure cases and a repeatable broker-outage check.
@@ -165,7 +175,7 @@ Workspace-authenticated `/api/metrics` exposes only that workspace's counts and 
 
 This repository runs a complete local storage workflow. Integration and browser verification use **MinIO**, an S3-compatible service. Ordinary CI uses small fixtures and does not by itself verify target-size transfer or concurrency capacity. The opt-in [benchmark workflows](docs/benchmark-results.md#reproduction) document the measured transfer conditions.
 
-Workspace keys are bearer credentials. The browser stores the key locally when permitted, with an in-memory fallback for the current tab. There are no user accounts, role permissions, access-key rotation, or recovery if every copy of a key is lost. Upload URLs last 15 minutes; download URLs last 60 seconds and remain usable until expiration. Use HTTPS, restricted storage credentials, authentication controls, rate limits, backups, and operational monitoring before exposing a deployment beyond a trusted environment.
+Workspace keys are bearer credentials. The browser stores the key locally when permitted, with an in-memory fallback for the current tab. There are no user accounts, role permissions, access-key rotation, or recovery if every copy of a key is lost. Upload URLs last 15 minutes by default and two minutes in the demo. Download URLs last 60 seconds. Use HTTPS, restricted storage credentials, authentication controls, rate limits, backups, and operational monitoring before exposing a deployment beyond a trusted environment.
 
 The file browser loads 50 files at a time with Load more and searches the entire workspace. Name/size sorting applies across the workspace; workspace totals cover all active files. Resume requires reselecting the original local file. Text previews are limited to 2,000 characters; unsupported binary content remains downloadable after integrity verification. Integrity verification checks byte consistency and does not scan for malware or establish that a file is safe to open.
 
