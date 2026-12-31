@@ -1,0 +1,77 @@
+name: Release containers
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-containers
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref_type == 'tag' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      registry: ghcr.io/maneesh-bijjula
+      COMPOSE_PROJECT_NAME: release-check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the current stable GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Build tagged runtime images
+        run: |
+          labels=(
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.revision=$GITHUB_SHA"
+            --label "org.opencontainers.image.version=$version"
+          )
+          docker build -t "$registry/clouddrive:$version" "${labels[@]}" .
+      - name: Smoke test the exact images before publishing
+        shell: bash
+        run: |
+          export CLOUDDRIVE_IMAGE="$registry/clouddrive:$version"
+          export COMPOSE_FILE=compose.yaml:compose.packages.yaml
+          docker compose build minio
+          docker compose up --no-build -d --wait --wait-timeout 150
+          python3 -m venv "$RUNNER_TEMP/release-venv"
+          source "$RUNNER_TEMP/release-venv/bin/activate"
+          python -m pip install --disable-pip-version-check httpx==0.28.1
+          docker compose stop redis
+          python3 scripts/smoke.py stage --state "$RUNNER_TEMP/transfer.json"
+          docker compose start redis
+          python3 scripts/smoke.py verify --state "$RUNNER_TEMP/transfer.json"
+      - name: Publish and verify registry digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for name in clouddrive; do
+            image="$registry/$name"
+            built=$(docker image inspect "$image:$version" --format '{{.Id}}')
+            docker push "$image:$version"
+            docker pull "$image:$version"
+            test "$built" = "$(docker image inspect "$image:$version" --format '{{.Id}}')"
+            digest=$(docker image inspect "$image:$version" --format '{{index .RepoDigests 0}}')
+            echo "Verified $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          test "$GITHUB_REF_NAME" = "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          for name in clouddrive; do
+            image="$registry/$name"
+            docker tag "$image:$version" "$image:latest"
+            docker push "$image:latest"
+          done

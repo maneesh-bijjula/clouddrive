@@ -2,6 +2,8 @@
 
 **[Open the live demo](https://clouddrive-live.onrender.com)** · [Run locally](#run-locally) · [Upload flow](#upload-and-processing-flow) · [Benchmark results](docs/benchmark-results.md) · [Verification guide](docs/verification.md)
 
+[![GitHub release](https://img.shields.io/github/v/release/maneesh-bijjula/clouddrive)](https://github.com/maneesh-bijjula/clouddrive/releases/latest) [![Release containers](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/packages.yml/badge.svg)](https://github.com/maneesh-bijjula/clouddrive/actions/workflows/packages.yml) · [Run the published images](docs/packages.md)
+
 A private file workspace with resumable multipart uploads, direct object-storage transfers, and asynchronous integrity verification. Built with **FastAPI, PostgreSQL, S3 APIs, Celery, Redis, and TypeScript**.
 
 1. Select **Upload a sample** to generate a text file in your browser. No account or personal file is needed.

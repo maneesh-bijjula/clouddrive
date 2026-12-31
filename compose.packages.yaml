@@ -1,0 +1,7 @@
+services:
+  api:
+    image: ${CLOUDDRIVE_IMAGE:-ghcr.io/maneesh-bijjula/clouddrive:4.0.0}
+  worker:
+    image: ${CLOUDDRIVE_IMAGE:-ghcr.io/maneesh-bijjula/clouddrive:4.0.0}
+  beat:
+    image: ${CLOUDDRIVE_IMAGE:-ghcr.io/maneesh-bijjula/clouddrive:4.0.0}
