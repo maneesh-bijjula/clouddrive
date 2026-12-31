@@ -6,11 +6,14 @@ COPY tsconfig.json ./
 COPY frontend ./frontend
 RUN npm run build
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12-alpine3.23 AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apk upgrade --no-cache && adduser -D -u 10001 app
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home --uid 10001 app
+RUN pip install --no-cache-dir --upgrade pip==26.3.1 \
+    && pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && pip check && python -m pip uninstall -y pip
 COPY clouddrive ./clouddrive
 COPY --from=frontend /build/dist ./dist
 USER app

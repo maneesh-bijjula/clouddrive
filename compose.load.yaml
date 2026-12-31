@@ -40,7 +40,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.minio
-    image: clouddrive-minio:2025-10-15
+    image: clouddrive-minio:2025-10-15-p1
     command: server /data --console-address :9001
     environment:
       MINIO_ROOT_USER: clouddrive

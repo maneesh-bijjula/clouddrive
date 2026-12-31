@@ -4,9 +4,11 @@
 
 The API, Celery worker and scheduler use the same image with different commands. The object store is built separately from the repository’s MinIO Dockerfile.
 
-## Run version 4.0.0
+Keep the included MinIO service on loopback. Its [upstream repository](https://github.com/minio/minio) is archived. The build updates the Go toolchain and libraries, but the server itself still has [open advisories](https://github.com/advisories?query=ecosystem%3Ago+affects%3Agithub.com%2Fminio%2Fminio). Use a maintained S3 service for production.
 
-Use a clean checkout of [v4.0.0](https://github.com/maneesh-bijjula/clouddrive/releases/tag/v4.0.0) with Docker Compose. From the repository root, run these commands in a new shell.
+## Run version 4.0.1
+
+Use a clean checkout of [v4.0.1](https://github.com/maneesh-bijjula/clouddrive/releases/tag/v4.0.1) with Docker Compose. From the repository root, run these commands in a new shell.
 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.packages.yaml

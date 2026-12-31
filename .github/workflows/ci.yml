@@ -22,6 +22,12 @@ jobs:
           cache: npm
       - run: pip install -r requirements-dev.txt
       - run: npm ci
+      - name: Audit pinned dependencies
+        run: |
+          npm audit --audit-level=high
+          for lock in requirements.txt requirements-dev.txt; do
+            pipx run --spec pip-audit==2.10.1 pip-audit --no-deps --disable-pip -r "$lock"
+          done
       - name: Formatting and frontend build
         run: |
           python -m black --check clouddrive tests scripts
